@@ -2,14 +2,15 @@
 """
 Generador de cartografía total de proyectos LH
 
-Versión: 2.9.1
+Versión: 2.11.1
 
 Descripción:
-Genera cartografia_lh_total.png y cartografia_lh_total.md a partir de los mapas MAP - *.md, con masonry global por bloque y etiqueta de ruta.
+Genera cartografia_lh_total.png y cartografia_lh_total.md a partir de los mapas MAP - *.md, con masonry global por bloque, etiqueta de ruta y marco destacado configurable.
 
 Dependencias:
 - argparse
 - fnmatch
+- json
 - math
 - os
 - re
@@ -18,13 +19,14 @@ Dependencias:
 - Pillow
 
 Uso:
-python generar_cartografia_total.py [--raiz RUTA] [--salida IMAGEN.png]
+python generar_cartografia_total.py [--config RUTAS.json] [--raiz RUTA] [--salida IMAGEN.png]
 
 Ejemplo:
 python generar_cartografia_total.py --salida cartografia_lh_total.png
 """
 import argparse
 import fnmatch
+import json
 import math
 import os
 import re
@@ -33,26 +35,13 @@ from datetime import datetime
 
 from PIL import Image, ImageDraw, ImageFont
 
-VERSION = "2.9.1"
+VERSION = "2.11.1"
 
 BLOQUE_ACTIVOS = "Proyectos activos"
 BLOQUE_PAUSADOS = "Proyectos pausados"
 
-RUTAS_ESCANEO = [
-    {"titulo": "Webs LH", "ruta": "/home/jparra/SynologyDrive/zhtdocslh"},
-    {"titulo": "Devel Agents Mochila", "ruta": "/media/jparra/Mochila/Devel Agentes"},
-    {"titulo": "Devels Python Mochila", "ruta": "/media/jparra/Mochila/Desarrollo/Python"},
-    {"titulo": "Juegos Hent TRAD", "ruta": "/media/jparra/Mochila/Devel_Traducciones"},
-    {"titulo": "Repositorio Github", "ruta": "/discosecundario/RepositorioGithub"}
-]
-
-RUTAS_PAUSADAS = [
-    {"titulo": "Devels Python pausados", "ruta": "/media/jparra/Mochila/Desarrollo_Pausado/Python"},
-]
-
-BLOQUES_RUTAS = (
-    (BLOQUE_ACTIVOS, RUTAS_ESCANEO),
-    (BLOQUE_PAUSADOS, RUTAS_PAUSADAS),
+CONFIG_RUTAS_POR_DEFECTO = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "cartografia_lh_rutas.json"
 )
 
 PATRON_MAPA = re.compile(r"^MAP - .+\.md$", re.IGNORECASE)
@@ -102,6 +91,8 @@ ACENTO_SIN_MANIFIESTO = (154, 86, 32)
 TINTE_SIN_MANIFIESTO = (250, 235, 219)
 ACENTO_PAUSADO = (108, 98, 112)
 TINTE_PAUSADO = (233, 228, 235)
+BORDE_DESTACADO = (184, 134, 28)
+BORDE_DESTACADO_SUAVE = (224, 196, 130)
 ESTILOS_BLOQUE = {
     BLOQUE_ACTIVOS: {"acento": ACENTOS["proyectos"], "tinte": TINTES["proyectos"]},
     BLOQUE_PAUSADOS: {"acento": ACENTO_PAUSADO, "tinte": TINTE_PAUSADO},
@@ -250,7 +241,13 @@ def tiene_manifest(base, ubicacion, nombre):
     carpeta = (ubicacion or nombre).strip().strip("/")
     if not carpeta or os.path.isabs(carpeta):
         return False
-    ruta = os.path.normpath(os.path.join(base, carpeta))
+    base_abs = os.path.abspath(base)
+    ruta = os.path.normpath(os.path.join(base_abs, carpeta))
+    try:
+        if os.path.commonpath([base_abs, ruta]) != base_abs:
+            return False
+    except ValueError:
+        return False
     return os.path.isfile(os.path.join(ruta, "manifest.json"))
 
 
@@ -280,7 +277,7 @@ def extraer_componentes(texto, base, comprobar_manifest=True):
     return componentes
 
 
-def analizar_mapa(ruta, raiz, grupo="", bloque=""):
+def analizar_mapa(ruta, raiz, grupo="", bloque="", destacado=False):
     with open(ruta, encoding="utf-8", errors="replace") as archivo:
         texto = archivo.read()
     frontmatter = leer_frontmatter(texto)
@@ -313,6 +310,7 @@ def analizar_mapa(ruta, raiz, grupo="", bloque=""):
         "etiqueta_entradas": etiqueta_entradas,
         "stacks": extraer_stacks(texto),
         "componentes": componentes,
+        "destacado": destacado,
     }
 
 
@@ -354,6 +352,63 @@ def filtrar_mapas(rutas, raiz, incluir_cv, profundidad_maxima):
     return incluidas, excluidos
 
 
+def cargar_config_rutas(ruta_config):
+    ruta = os.path.abspath(os.path.expanduser(ruta_config))
+    try:
+        with open(ruta, encoding="utf-8") as archivo:
+            datos = json.load(archivo)
+    except OSError as error:
+        print(f"Error: no se pudo leer la configuración de rutas '{ruta}': {error}",
+              file=sys.stderr)
+        return None
+    except json.JSONDecodeError as error:
+        print(f"Error: configuración de rutas JSON inválida en '{ruta}': {error}",
+              file=sys.stderr)
+        return None
+    if not isinstance(datos, dict) or not isinstance(datos.get("bloques"), list):
+        print(f"Error: '{ruta}' debe contener una lista 'bloques'.", file=sys.stderr)
+        return None
+    bloques = []
+    for indice_bloque, bloque in enumerate(datos["bloques"], 1):
+        if not isinstance(bloque, dict):
+            print(f"Error: bloque {indice_bloque} inválido en '{ruta}'.", file=sys.stderr)
+            return None
+        nombre = str(bloque.get("nombre", "")).strip()
+        rutas = bloque.get("rutas")
+        if not nombre or not isinstance(rutas, list):
+            print(f"Error: el bloque {indice_bloque} de '{ruta}' necesita 'nombre' y lista 'rutas'.",
+                  file=sys.stderr)
+            return None
+        entradas = []
+        for indice_ruta, entrada in enumerate(rutas, 1):
+            if not isinstance(entrada, dict) or not str(entrada.get("ruta", "")).strip():
+                print(f"Error: ruta {indice_ruta} inválida en el bloque '{nombre}' de '{ruta}'.",
+                      file=sys.stderr)
+                return None
+            ruta_escaneo = os.path.expanduser(str(entrada["ruta"]).strip())
+            titulo = str(entrada.get("titulo", "")).strip() or os.path.basename(ruta_escaneo.rstrip("/"))
+            destacados = entrada.get("destacados", [])
+            if not isinstance(destacados, list) or not all(
+                isinstance(destacado, str) and destacado.strip() for destacado in destacados
+            ):
+                print(f"Error: 'destacados' debe ser una lista de rutas relativas en la ruta "
+                      f"{indice_ruta} del bloque '{nombre}' de '{ruta}'.", file=sys.stderr)
+                return None
+            destacados_limpios = []
+            for destacado in destacados:
+                valor = destacado.strip().replace("\\", "/")
+                if valor.startswith("./"):
+                    valor = valor[2:]
+                destacados_limpios.append(valor)
+            entradas.append({
+                "titulo": titulo,
+                "ruta": ruta_escaneo,
+                "destacados": destacados_limpios,
+            })
+        bloques.append((nombre, entradas))
+    return bloques
+
+
 def desambiguar_titulos(config):
     """Renombra títulos repetidos dentro de un bloque para que no se fusionen sus grupos."""
     usados = set()
@@ -389,12 +444,21 @@ def escanear_rutas(config, incluir_ruido, incluir_cv, profundidad_maxima):
         if not incluidas:
             print(f"Aviso: no se han encontrado mapas en '{raiz}' "
                   f"(ruta '{titulo}').", file=sys.stderr)
+        destacados = set(entrada.get("destacados", []))
+        pendientes = set(destacados)
         for ruta in incluidas:
             real = os.path.realpath(ruta)
             if real in vistos:
                 continue
             vistos.add(real)
-            mapas.append(analizar_mapa(ruta, raiz, titulo, bloque))
+            ruta_relativa = os.path.relpath(ruta, raiz).replace(os.sep, "/")
+            es_destacada = ruta_relativa in destacados
+            if es_destacada:
+                pendientes.discard(ruta_relativa)
+            mapas.append(analizar_mapa(ruta, raiz, titulo, bloque, es_destacada))
+        for pendiente in sorted(pendientes):
+            print(f"Aviso: mapa destacado no encontrado en '{titulo}': {pendiente}",
+                  file=sys.stderr)
         for ruta_relativa, motivo in descartes:
             excluidos.append((bloque, titulo, ruta_relativa, motivo))
     return mapas, excluidos
@@ -438,7 +502,7 @@ def envolver(dibujo, texto, fuente, ancho_max):
             actual = palabra
     if actual:
         lineas.append(actual)
-    return lineas
+    return [ajustar_linea(dibujo, linea, fuente, ancho_max) for linea in lineas]
 
 
 def recortar_lineas(lineas, maximo):
@@ -587,11 +651,16 @@ def dibujar_tarjeta(dibujo, mapa, x, y, diseno, fuentes):
     else:
         acento = ACENTOS.get(mapa["tipo"], ACENTOS["proyectos"])
         tinte = TINTES.get(mapa["tipo"], TINTES["proyectos"])
+    destacado = bool(mapa.get("destacado"))
     ml = m["margen_lateral"]
 
     dibujo.rectangle([x + 2, y + 3, x + ancho + 2, y + alto + 3], fill=SOMBRA)
     dibujo.rectangle([x, y, x + ancho, y + alto], fill=TARJETA, outline=BORDE, width=1)
-    dibujo.rectangle([x, y, x + ancho, y + 6], fill=acento)
+    dibujo.rectangle([x, y, x + ancho, y + 6], fill=BORDE_DESTACADO if destacado else acento)
+    if destacado:
+        dibujo.rectangle([x, y, x + ancho, y + alto], outline=BORDE_DESTACADO, width=4)
+        dibujo.rectangle([x + 8, y + 8, x + ancho - 8, y + alto - 8],
+                         outline=BORDE_DESTACADO_SUAVE, width=1)
 
     cursor = y + m["margen_superior"]
 
@@ -801,7 +870,8 @@ def generar_markdown(mapas, salida, excluidos, config=None):
         "# Cartografía de La Hermita",
         "",
         f"Generado: {datetime.now().strftime('%Y-%m-%d %H:%M')} · "
-        f"{len(mapas)} mapas · {len(grupos)} rutas",
+        f"{pluralizar(len(mapas), 'mapa', 'mapas')} · "
+        f"{pluralizar(len(grupos), 'ruta', 'rutas')}",
         "",
         "## Rutas",
         "",
@@ -850,8 +920,11 @@ def generar_markdown(mapas, salida, excluidos, config=None):
 def main():
     analizador = argparse.ArgumentParser(description="Genera una cartografía en imagen de los mapas 'MAP - *.md'.")
     analizador.add_argument("--version", action="version", version=f"%(prog)s V{VERSION}")
+    analizador.add_argument("--config", default=CONFIG_RUTAS_POR_DEFECTO,
+                            help="Archivo JSON con los bloques y rutas a escanear "
+                                 "(por defecto, cartografia_lh_rutas.json junto al script).")
     analizador.add_argument("--raiz", default=None,
-                            help="Escanear solo esta carpeta e ignorar RUTAS_ESCANEO.")
+                            help="Escanear solo esta carpeta e ignorar la configuración de rutas.")
     analizador.add_argument("--titulo", default=None,
                             help="Título de la sección cuando se usa --raiz.")
     analizador.add_argument("--salida", default="cartografia_lh_total.png", help="Imagen PNG de salida.")
@@ -875,11 +948,18 @@ def main():
         titulo = argumentos.titulo or os.path.basename(raiz.rstrip(os.sep)) or "Raíz"
         config = [{"titulo": titulo, "ruta": raiz, "bloque": "Ruta personalizada"}]
     else:
+        bloques = cargar_config_rutas(argumentos.config)
+        if bloques is None:
+            return 1
         config = [
             dict(entrada, bloque=bloque)
-            for bloque, rutas in BLOQUES_RUTAS
+            for bloque, rutas in bloques
             for entrada in rutas
         ]
+        if not config:
+            print(f"Error: la configuración '{os.path.abspath(os.path.expanduser(argumentos.config))}' "
+                  f"no contiene rutas.", file=sys.stderr)
+            return 1
 
     mapas, excluidos = escanear_rutas(
         desambiguar_titulos(config), argumentos.incluir_ruido,
@@ -903,14 +983,23 @@ def main():
             detalle = f" · {sin_manifest} sin manifest" if sin_manifest else ""
             print(f"[{mapa['tipo']:<14}] {mapa['bloque']} :: {mapa['grupo']} :: "
                   f"{mapa['ruta_relativa']}  ({mapa['entradas']} {mapa['etiqueta_entradas']}{detalle})")
-        print(f"\nTotal: {len(mapas)} mapas.")
+        print(f"\nTotal: {pluralizar(len(mapas), 'mapa', 'mapas')}.")
         return 0
 
-    salida, medida = generar_imagen(mapas, argumentos.salida, argumentos.columnas)
+    try:
+        salida, medida = generar_imagen(mapas, argumentos.salida, argumentos.columnas)
+    except (OSError, ValueError) as error:
+        print(f"Error: no se pudo guardar la imagen '{argumentos.salida}': {error}", file=sys.stderr)
+        return 1
     print(f"Generada {os.path.abspath(salida)} ({medida[0]}x{medida[1]} px) "
-          f"con {len(mapas)} mapas.")
-    salida_md = generar_markdown(mapas, argumentos.salida_md, excluidos, config)
-    print(f"Generado {os.path.abspath(salida_md)} con {len(mapas)} mapas.")
+          f"con {pluralizar(len(mapas), 'mapa', 'mapas')}.")
+    try:
+        salida_md = generar_markdown(mapas, argumentos.salida_md, excluidos, config)
+    except OSError as error:
+        print(f"Error: no se pudo guardar el listado '{argumentos.salida_md}': {error}", file=sys.stderr)
+        return 1
+    print(f"Generado {os.path.abspath(salida_md)} con "
+          f"{pluralizar(len(mapas), 'mapa', 'mapas')}.")
     return 0
 
 

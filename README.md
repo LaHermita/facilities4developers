@@ -58,7 +58,7 @@ El objetivo es mantener una biblioteca de scripts **reutilizables** y **bien doc
 
 ---
 
-### ✅ generar_cartografia (v2.3.1)
+### ✅ generar_cartografia (v2.4.1)
 - **Archivo:** `generar_cartografia.py`
 - **Descripción:** Genera cartografia_lh.png y cartografia_lh.md a partir de los mapas MAP - *.md, con tarjetas masonry, totales y leyenda de colores.
 - **Uso:** `python generar_cartografia.py [--raiz RUTA] [--salida IMAGEN.png]`
@@ -67,11 +67,11 @@ El objetivo es mantener una biblioteca de scripts **reutilizables** y **bien doc
 
 ---
 
-### ✅ generar_cartografia_total (v2.9.1)
+### ✅ generar_cartografia_total (v2.11.1)
 - **Archivo:** `generar_cartografia_total.py`
-- **Descripción:** Genera cartografia_lh_total.png y cartografia_lh_total.md a partir de los mapas MAP - *.md, con masonry global por bloque y etiqueta de ruta.
-- **Uso:** `python generar_cartografia_total.py [--raiz RUTA] [--salida IMAGEN.png]`
-- **Dependencias:** `- argparse - fnmatch - math - os - re - sys - datetime - Pillow`
+- **Descripción:** Genera cartografia_lh_total.png y cartografia_lh_total.md a partir de los mapas MAP - *.md, con masonry global por bloque, etiqueta de ruta y marco destacado configurable.
+- **Uso:** `python generar_cartografia_total.py [--config RUTAS.json] [--raiz RUTA] [--salida IMAGEN.png]`
+- **Dependencias:** `- argparse - fnmatch - json - math - os - re - sys - datetime - Pillow`
 - **Ejemplo:** `python generar_cartografia_total.py --salida cartografia_lh_total.png`
 
 ---

@@ -2,7 +2,7 @@
 """
 Generador de cartografía de proyectos LH
 
-Versión: 2.3.1
+Versión: 2.4.1
 
 Descripción:
 Genera cartografia_lh.png y cartografia_lh.md a partir de los mapas MAP - *.md, con tarjetas masonry, totales y leyenda de colores.
@@ -33,7 +33,7 @@ from datetime import datetime
 
 from PIL import Image, ImageDraw, ImageFont
 
-VERSION = "2.3.1"
+VERSION = "2.4.1"
 
 PATRON_MAPA = re.compile(r"^MAP - .+\.md$", re.IGNORECASE)
 PATRON_CV = re.compile(r"_cv\d+", re.IGNORECASE)
@@ -80,6 +80,12 @@ TINTES = {
 }
 ACENTO_SIN_MANIFIESTO = (120, 78, 16)
 TINTE_SIN_MANIFIESTO = (247, 236, 215)
+ENTRADAS_LEYENDA = (
+    ("Proyectos", ACENTOS["proyectos"]),
+    ("Snippets", ACENTOS["snippets"]),
+    ("Documentación", ACENTOS["documentacion"]),
+    ("Sin manifiesto", ACENTO_SIN_MANIFIESTO),
+)
 
 FUENTES_CANDIDATAS = {
     "normal": [
@@ -107,9 +113,16 @@ def es_emoji(caracter):
     return any(inicio <= codigo <= fin for inicio, fin in RANGOS_EMOJI)
 
 
+def limpiar_markdown(texto):
+    texto = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", texto)
+    texto = re.sub(r"\*\*(.+?)\*\*", r"\1", texto)
+    texto = texto.replace("`", "")
+    return re.sub(r"\s{2,}", " ", texto).strip()
+
+
 def quitar_emoji(texto):
     limpio = "".join(c for c in texto if not es_emoji(c))
-    return re.sub(r"\s{2,}", " ", limpio).strip()
+    return limpiar_markdown(re.sub(r"\s{2,}", " ", limpio).strip())
 
 
 def cargar_fuente(estilo, tam):
@@ -147,7 +160,20 @@ def extraer_resumen(texto, frontmatter):
                 resumen.append(siguiente.lstrip("> ").strip())
             if resumen:
                 return quitar_emoji(" ".join(resumen).strip())
-    return quitar_emoji(frontmatter.get("descripcion", ""))
+    descripcion = quitar_emoji(frontmatter.get("descripcion", "")).strip()
+    if descripcion:
+        return descripcion
+    for indice, linea in enumerate(lineas):
+        if linea.startswith("# "):
+            for siguiente in lineas[indice + 1:]:
+                limpia = siguiente.strip()
+                if not limpia:
+                    continue
+                if limpia.startswith(("#", ">", "|", "-", "*", "```", "---")):
+                    continue
+                return quitar_emoji(limpia)
+            break
+    return ""
 
 
 def extraer_titulo(texto, ruta):
@@ -160,10 +186,13 @@ def extraer_titulo(texto, ruta):
 def clasificar_tipo(frontmatter, ruta):
     tipo = frontmatter.get("tipo", "").strip().lower()
     nombre = os.path.basename(ruta).lower()
+    ruta_normal = "/" + ruta.replace("\\", "/").lower().lstrip("/")
     if "snippet" in tipo or "snippet" in nombre:
         return "snippets"
     if "proyecto" in tipo:
         return "proyectos"
+    if "/docs/" in ruta_normal:
+        return "documentacion"
     if any(clave in tipo for clave in ("documenta", "indice", "índice")) or \
        any(clave in nombre for clave in ("documentacion", "sesion", "indice", "índice")):
         return "documentacion"
@@ -194,7 +223,13 @@ def tiene_manifest(base, ubicacion, nombre):
     carpeta = (ubicacion or nombre).strip().strip("/")
     if not carpeta or os.path.isabs(carpeta):
         return False
-    ruta = os.path.normpath(os.path.join(base, carpeta))
+    base_abs = os.path.abspath(base)
+    ruta = os.path.normpath(os.path.join(base_abs, carpeta))
+    try:
+        if os.path.commonpath([base_abs, ruta]) != base_abs:
+            return False
+    except ValueError:
+        return False
     return os.path.isfile(os.path.join(ruta, "manifest.json"))
 
 
@@ -232,6 +267,8 @@ def analizar_mapa(ruta, raiz):
     tipo = clasificar_tipo(frontmatter, ruta)
     if tipo == "snippets":
         etiqueta_entradas = "snippets"
+    elif tipo == "documentacion" and etiqueta_entradas == "proyectos":
+        etiqueta_entradas = "documentos"
     return {
         "ruta": ruta,
         "ruta_relativa": os.path.relpath(ruta, raiz).replace(os.sep, "/"),
@@ -301,7 +338,7 @@ def envolver(dibujo, texto, fuente, ancho_max):
             actual = palabra
     if actual:
         lineas.append(actual)
-    return lineas
+    return [ajustar_linea(dibujo, linea, fuente, ancho_max) for linea in lineas]
 
 
 def recortar_lineas(lineas, maximo):
@@ -315,7 +352,6 @@ def recortar_lineas(lineas, maximo):
 def ajustar_linea(dibujo, texto, fuente, ancho_max):
     if dibujo.textlength(texto, font=fuente) <= ancho_max:
         return texto
-    sufijo = ""
     recortado = texto
     while recortado and dibujo.textlength(recortado + "…", font=fuente) > ancho_max:
         recortado = recortado[:-1]
@@ -326,9 +362,16 @@ def recortar_medio(dibujo, texto, fuente, ancho_max):
     if dibujo.textlength(texto, font=fuente) <= ancho_max:
         return texto
     partes = texto.split("/")
-    candidato = f"{partes[0]}/…/{partes[-1]}"
-    if len(partes) > 2 and dibujo.textlength(candidato, font=fuente) <= ancho_max:
-        return candidato
+    if len(partes) == 2:
+        # Conserva la zona y recorta el nombre del archivo por la derecha.
+        return ajustar_linea(dibujo, texto, fuente, ancho_max)
+    if len(partes) > 2:
+        candidato = f"{partes[0]}/…/{partes[-1]}"
+        if dibujo.textlength(candidato, font=fuente) <= ancho_max:
+            return candidato
+        candidato = f"…/{partes[-2]}/{partes[-1]}"
+        if dibujo.textlength(candidato, font=fuente) <= ancho_max:
+            return candidato
     candidato = "…/" + partes[-1]
     if dibujo.textlength(candidato, font=fuente) <= ancho_max:
         return candidato
@@ -502,17 +545,15 @@ def pluralizar(cantidad, singular, plural):
     return f"{cantidad} {singular if cantidad == 1 else plural}"
 
 
+def ancho_leyenda(dibujo, fuente):
+    ancho = sum(16 + dibujo.textlength(etiqueta, font=fuente) for etiqueta, _ in ENTRADAS_LEYENDA)
+    return ancho + 24 * (len(ENTRADAS_LEYENDA) - 1)
+
+
 def dibujar_leyenda(dibujo, centro_x, y, fuente):
-    entradas = (
-        ("Proyectos", ACENTOS["proyectos"]),
-        ("Snippets", ACENTOS["snippets"]),
-        ("Documentación", ACENTOS["documentacion"]),
-        ("Sin manifiesto", ACENTO_SIN_MANIFIESTO),
-    )
-    ancho = sum(16 + dibujo.textlength(etiqueta, font=fuente) for etiqueta, _ in entradas)
-    ancho += 24 * (len(entradas) - 1)
+    ancho = ancho_leyenda(dibujo, fuente)
     x = centro_x - ancho / 2
-    for etiqueta, color in entradas:
+    for etiqueta, color in ENTRADAS_LEYENDA:
         dibujo.rounded_rectangle([x, y + 3, x + 10, y + 13], radius=3, fill=color)
         dibujo.text((x + 16, y), etiqueta, font=fuente, fill=TEXTO)
         x += 16 + dibujo.textlength(etiqueta, font=fuente) + 24
@@ -544,15 +585,10 @@ def generar_imagen(mapas, salida, columnas=0):
     ancho = margen * 2 + columnas * ancho_tarjeta + (columnas - 1) * separacion
     alto = (max(alturas) - separacion) + margen
 
-    imagen = Image.new("RGB", (ancho, alto), FONDO)
-    dibujo = ImageDraw.Draw(imagen)
-
     fuente_titulo = cargar_fuente("negrita", 38)
     fuente_sub = cargar_fuente("normal", 17)
     fuente_leyenda = cargar_fuente("normal", 15)
     nombre = "Cartografía de La Hermita"
-    ancho_nombre = dibujo.textlength(nombre, font=fuente_titulo)
-    dibujo.text(((ancho - ancho_nombre) / 2, 30), nombre, font=fuente_titulo, fill=ENCABEZADO)
     total_proyectos = sum(len(mapa["componentes"]) for mapa in mapas)
     total_sin_manifest = sum(
         1 for mapa in mapas for componente in mapa["componentes"] if componente["sin_manifest"]
@@ -563,12 +599,22 @@ def generar_imagen(mapas, salida, columnas=0):
         f"{total_sin_manifest} sin manifiesto",
         datetime.now().strftime("%Y-%m-%d %H:%M"),
     ))
-    ancho_sub = dibujo.textlength(subtitulo, font=fuente_sub)
+    ancho_nombre = medidor.textlength(nombre, font=fuente_titulo)
+    ancho_sub = medidor.textlength(subtitulo, font=fuente_sub)
+    ancho_encabezado = max(ancho_nombre, ancho_sub, ancho_leyenda(medidor, fuente_leyenda))
+    ancho = max(ancho, int(ancho_encabezado) + 2 * margen)
+
+    imagen = Image.new("RGB", (ancho, alto), FONDO)
+    dibujo = ImageDraw.Draw(imagen)
+
+    dibujo.text(((ancho - ancho_nombre) / 2, 30), nombre, font=fuente_titulo, fill=ENCABEZADO)
     dibujo.text(((ancho - ancho_sub) / 2, 78), subtitulo, font=fuente_sub, fill=SUBTITULO)
     dibujar_leyenda(dibujo, ancho / 2, 106, fuente_leyenda)
 
+    ancho_grilla = columnas * ancho_tarjeta + (columnas - 1) * separacion
+    desplazamiento = (ancho - ancho_grilla) / 2
     for columna, tarjetas in enumerate(asignacion):
-        x = margen + columna * (ancho_tarjeta + separacion)
+        x = desplazamiento + columna * (ancho_tarjeta + separacion)
         for mapa, diseno, y in tarjetas:
             dibujar_tarjeta(dibujo, mapa, x, y, diseno, fuentes)
 
@@ -576,11 +622,16 @@ def generar_imagen(mapas, salida, columnas=0):
     return salida, (ancho, alto)
 
 
+def escapar_md(texto):
+    return str(texto).replace("|", "\\|")
+
+
 def generar_markdown(mapas, salida, excluidos):
     lineas = [
         "# Cartografía de La Hermita",
         "",
-        f"Generado: {datetime.now().strftime('%Y-%m-%d %H:%M')} · {len(mapas)} mapas",
+        f"Generado: {datetime.now().strftime('%Y-%m-%d %H:%M')} · "
+        f"{pluralizar(len(mapas), 'mapa', 'mapas')}",
         "",
         "## Mapas incluidos",
         "",
@@ -591,7 +642,8 @@ def generar_markdown(mapas, salida, excluidos):
         tipo = ETIQUETAS_TIPO.get(mapa["tipo"], mapa["tipo"])
         sin_manifest = sum(1 for componente in mapa["componentes"] if componente["sin_manifest"])
         lineas.append(
-            f"| {indice} | {mapa['titulo']} | {tipo} | {texto_entradas(mapa)} | {sin_manifest} | `{mapa['ruta_relativa']}` |"
+            f"| {indice} | {escapar_md(mapa['titulo'])} | {tipo} | "
+            f"{texto_entradas(mapa)} | {sin_manifest} | `{mapa['ruta_relativa']}` |"
         )
     lineas.extend(["", "## Exclusiones aplicadas", ""])
     if excluidos:
@@ -624,7 +676,10 @@ def main():
     analizador.add_argument("--listar", action="store_true", help="Solo listar los mapas encontrados.")
     argumentos = analizador.parse_args()
 
-    raiz = os.path.abspath(argumentos.raiz)
+    raiz = os.path.abspath(os.path.expanduser(argumentos.raiz))
+    if not os.path.isdir(raiz):
+        print(f"Error: la ruta no existe o no es un directorio: {raiz}", file=sys.stderr)
+        return 1
     rutas = buscar_mapas(raiz, argumentos.incluir_ruido)
     rutas, excluidos = filtrar_mapas(rutas, raiz, argumentos.incluir_cv, argumentos.profundidad)
 
@@ -646,13 +701,22 @@ def main():
             sin_manifest = sum(1 for componente in mapa["componentes"] if componente["sin_manifest"])
             detalle = f" · {sin_manifest} sin manifest" if sin_manifest else ""
             print(f"[{mapa['tipo']:<14}] {mapa['ruta_relativa']}  ({mapa['entradas']} {mapa['etiqueta_entradas']}{detalle})")
-        print(f"\nTotal: {len(mapas)} mapas.")
+        print(f"\nTotal: {pluralizar(len(mapas), 'mapa', 'mapas')}.")
         return 0
 
-    salida, medida = generar_imagen(mapas, argumentos.salida, argumentos.columnas)
-    print(f"Generada {salida} ({medida[0]}x{medida[1]} px) con {len(mapas)} mapas.")
-    salida_md = generar_markdown(mapas, argumentos.salida_md, excluidos)
-    print(f"Generado {salida_md} con {len(mapas)} mapas.")
+    try:
+        salida, medida = generar_imagen(mapas, argumentos.salida, argumentos.columnas)
+    except (OSError, ValueError) as error:
+        print(f"Error: no se pudo guardar la imagen '{argumentos.salida}': {error}", file=sys.stderr)
+        return 1
+    print(f"Generada {salida} ({medida[0]}x{medida[1]} px) con "
+          f"{pluralizar(len(mapas), 'mapa', 'mapas')}.")
+    try:
+        salida_md = generar_markdown(mapas, argumentos.salida_md, excluidos)
+    except OSError as error:
+        print(f"Error: no se pudo guardar el listado '{argumentos.salida_md}': {error}", file=sys.stderr)
+        return 1
+    print(f"Generado {salida_md} con {pluralizar(len(mapas), 'mapa', 'mapas')}.")
     return 0
 
 

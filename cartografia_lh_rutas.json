@@ -1,0 +1,41 @@
+{
+  "bloques": [
+    {
+      "nombre": "Proyectos activos",
+      "rutas": [
+        {
+          "titulo": "Webs LH",
+          "ruta": "/home/jparra/MEGA/zhtdocslh",
+          "destacados": [
+            "MAP - Proyectos Hermita.md"
+          ]
+        },
+        {
+          "titulo": "Devel Agents Mochila",
+          "ruta": "/media/jparra/Laboratorio/Devel Agentes"
+        },
+        {
+          "titulo": "Devels Python Mochila",
+          "ruta": "/media/jparra/Laboratorio/Desarrollo/Python"
+        },
+        {
+          "titulo": "Juegos Hent TRAD",
+          "ruta": "/media/jparra/Laboratorio/Devel_Traducciones"
+        },
+        {
+          "titulo": "Juegos Hent PORTS",
+          "ruta": "/media/jparra/Laboratorio/Devel_Ports"
+        }
+      ]
+    },
+    {
+      "nombre": "Proyectos pausados",
+      "rutas": [
+        {
+          "titulo": "Devels Python pausados",
+          "ruta": "/media/jparra/Mochila/Desarrollo_Pausado/Python"
+        }
+      ]
+    }
+  ]
+}
