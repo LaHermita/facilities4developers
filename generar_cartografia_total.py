@@ -2,7 +2,7 @@
 """
 Generador de cartografía total de proyectos LH
 
-Versión: 2.11.1
+Versión: 2.11.2
 
 Descripción:
 Genera cartografia_lh_total.png y cartografia_lh_total.md a partir de los mapas MAP - *.md, con masonry global por bloque, etiqueta de ruta y marco destacado configurable.
@@ -35,7 +35,7 @@ from datetime import datetime
 
 from PIL import Image, ImageDraw, ImageFont
 
-VERSION = "2.11.1"
+VERSION = "2.11.2"
 
 BLOQUE_ACTIVOS = "Proyectos activos"
 BLOQUE_PAUSADOS = "Proyectos pausados"
@@ -879,9 +879,11 @@ def generar_markdown(mapas, salida, excluidos, config=None):
         "|--------|------|-------|",
     ]
     for bloque, titulo in orden:
+        total_ruta = conteo.get((bloque, titulo), 0)
+        if total_ruta == 0:
+            continue
         lineas.append(
-            f"| {escapar_md(bloque)} | {escapar_md(titulo)} | "
-            f"{conteo.get((bloque, titulo), 0)} |"
+            f"| {escapar_md(bloque)} | {escapar_md(titulo)} | {total_ruta} |"
         )
     lineas.append("")
     bloque_actual = None

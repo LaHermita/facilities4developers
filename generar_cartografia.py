@@ -2,7 +2,7 @@
 """
 Generador de cartografía de proyectos LH
 
-Versión: 2.4.1
+Versión: 2.4.2
 
 Descripción:
 Genera cartografia_lh.png y cartografia_lh.md a partir de los mapas MAP - *.md, con tarjetas masonry, totales y leyenda de colores.
@@ -33,7 +33,7 @@ from datetime import datetime
 
 from PIL import Image, ImageDraw, ImageFont
 
-VERSION = "2.4.1"
+VERSION = "2.4.2"
 
 PATRON_MAPA = re.compile(r"^MAP - .+\.md$", re.IGNORECASE)
 PATRON_CV = re.compile(r"_cv\d+", re.IGNORECASE)
@@ -269,10 +269,17 @@ def analizar_mapa(ruta, raiz):
         etiqueta_entradas = "snippets"
     elif tipo == "documentacion" and etiqueta_entradas == "proyectos":
         etiqueta_entradas = "documentos"
+    ruta_relativa = os.path.relpath(ruta, raiz).replace(os.sep, "/")
+    componentes = extraer_componentes(texto, os.path.dirname(ruta), tipo == "proyectos")
+    nombres = [componente["nombre"] for componente in componentes]
+    repetidos = sorted({nombre for nombre in nombres if nombres.count(nombre) > 1})
+    if repetidos:
+        print(f"Aviso: componentes con nombre repetido en '{ruta_relativa}': "
+              f"{', '.join(repetidos)}.", file=sys.stderr)
     return {
         "ruta": ruta,
-        "ruta_relativa": os.path.relpath(ruta, raiz).replace(os.sep, "/"),
-        "zona": os.path.relpath(ruta, raiz).replace(os.sep, "/").split("/")[0],
+        "ruta_relativa": ruta_relativa,
+        "zona": ruta_relativa.split("/")[0],
         "titulo": extraer_titulo(texto, ruta),
         "resumen": extraer_resumen(texto, frontmatter),
         "tipo": tipo,
@@ -282,7 +289,7 @@ def analizar_mapa(ruta, raiz):
         "entradas": entradas,
         "etiqueta_entradas": etiqueta_entradas,
         "stacks": extraer_stacks(texto),
-        "componentes": extraer_componentes(texto, os.path.dirname(ruta), tipo == "proyectos"),
+        "componentes": componentes,
     }
 
 

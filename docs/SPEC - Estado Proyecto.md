@@ -24,8 +24,8 @@
 | `comprobador_enlaces_archivos.py` | 1.0.3 | Verifica recursos multimedia referenciados. |
 | `copiadeseguridad_docker_4w10.ps1` | 1.0.0 | Backup con Docker Compose. |
 | `generar_arbol_contenidos_md.py` | 1.4.2 | Árbol de contenidos en Markdown. |
-| `generar_cartografia.py` | 2.4.1 | Cartografía LH en PNG y Markdown. |
-| `generar_cartografia_total.py` | 2.11.1 | Cartografía total LH con rutas y tarjetas destacadas configurables desde JSON. |
+| `generar_cartografia.py` | 2.4.2 | Cartografía LH en PNG y Markdown. |
+| `generar_cartografia_total.py` | 2.11.2 | Cartografía total LH con rutas y tarjetas destacadas configurables desde JSON. |
 | `generar_cartografia_total_cacsa.py` | 2.6.0 | Cartografía corporativa CACSA. |
 | `generar_mapa_vivero.py` | 1.21.0 | Mapa de proyectos desde manifest.json. |
 | `versionar_carpeta.py` | 2.1.1 | Versiona subcarpetas copiadas. |
